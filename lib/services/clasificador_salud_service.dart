@@ -1,16 +1,33 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:tflite_flutter/tflite_flutter.dart';
 
 /// Ejecuta localmente el modelo de salud vegetal del plátano.
 ///
-/// El modelo V2 recibe una imagen RGB de 224 x 224 píxeles con valores
+/// El modelo V3 recibe una imagen RGB de 224 x 224 píxeles con valores
 /// en el rango 0-255. La normalización de ImageNet está incorporada
-/// dentro del propio modelo. La salida contiene las probabilidades de
-/// las categorías saludable y salud_comprometida.
+/// dentro del propio modelo. La salida contiene, en este orden exacto,
+/// las probabilidades de saludable, salud_comprometida y no_platano.
 class ClasificadorSaludService {
-  static const String _rutaModelo = 'assets/models/modelo_salud_vegetal.tflite';
-  static const String _rutaEtiquetas = 'assets/models/labels.txt';
+  static const String _rutaModelo =
+      'assets/models/modelo_salud_vegetal_v3_candidate.tflite';
+  static const String _rutaEtiquetas = 'assets/models/labels_v3_candidate.txt';
+
+  static const String etiquetaSaludable = 'saludable';
+  static const String etiquetaSaludComprometida = 'salud_comprometida';
+  static const String etiquetaNoPlatano = 'no_platano';
+  static const String estadoNoReconocida = 'no_determinada';
+  static const String textoNoReconocida = 'Imagen no reconocida';
+  static const double umbralConfianzaV3 = 0.50;
+
+  static const List<String> etiquetasEsperadas = <String>[
+    etiquetaSaludable,
+    etiquetaSaludComprometida,
+    etiquetaNoPlatano,
+  ];
 
   static const int _anchoImagen = 224;
   static const int _altoImagen = 224;
@@ -37,10 +54,10 @@ class ClasificadorSaludService {
         .where((String etiqueta) => etiqueta.isNotEmpty)
         .toList(growable: false);
 
-    if (_etiquetas.length != 2) {
+    if (!_listasIguales(_etiquetas, etiquetasEsperadas)) {
       throw StateError(
-        'Se esperaban dos etiquetas, pero se encontraron '
-        '${_etiquetas.length}.',
+        'El orden de etiquetas del modelo es $_etiquetas y se esperaba '
+        '$etiquetasEsperadas.',
       );
     }
 
@@ -61,9 +78,9 @@ class ClasificadorSaludService {
       _canalesImagen,
     ];
 
-    final List<int> formaSalidaEsperada = <int>[1, _etiquetas.length];
+    const List<int> formaSalidaEsperada = <int>[1, 3];
 
-    if (!_formasIguales(formaEntrada, formaEntradaEsperada)) {
+    if (!_listasIguales(formaEntrada, formaEntradaEsperada)) {
       interprete.close();
       throw StateError(
         'La forma de entrada del modelo es $formaEntrada y se '
@@ -71,7 +88,7 @@ class ClasificadorSaludService {
       );
     }
 
-    if (!_formasIguales(formaSalida, formaSalidaEsperada)) {
+    if (!_listasIguales(formaSalida, formaSalidaEsperada)) {
       interprete.close();
       throw StateError(
         'La forma de salida del modelo es $formaSalida y se '
@@ -82,11 +99,11 @@ class ClasificadorSaludService {
     _interprete = interprete;
     _interpreteAislado = await IsolateInterpreter.create(
       address: interprete.address,
-      debugName: 'ClasificadorSaludVegetal',
+      debugName: 'ClasificadorSaludVegetalV3',
     );
   }
 
-  bool _formasIguales(List<int> primera, List<int> segunda) {
+  bool _listasIguales<T>(List<T> primera, List<T> segunda) {
     if (primera.length != segunda.length) {
       return false;
     }
@@ -103,16 +120,8 @@ class ClasificadorSaludService {
   /// Analiza una fotografía sin utilizar Internet ni un servidor externo.
   Future<Map<String, dynamic>> analizar(
     Uint8List bytesImagen, {
-    double umbralConfianza = 0.65,
+    double umbralConfianza = umbralConfianzaV3,
   }) async {
-    if (umbralConfianza <= 0 || umbralConfianza > 1) {
-      throw ArgumentError.value(
-        umbralConfianza,
-        'umbralConfianza',
-        'Debe ser mayor que cero y menor o igual que uno.',
-      );
-    }
-
     await inicializar();
 
     final IsolateInterpreter? interpreteAislado = _interpreteAislado;
@@ -128,20 +137,46 @@ class ClasificadorSaludService {
     );
 
     final List<List<double>> salida = <List<double>>[
-      List<double>.filled(_etiquetas.length, 0.0),
+      List<double>.filled(etiquetasEsperadas.length, 0.0),
     ];
 
     await interpreteAislado.run(entrada, salida);
 
     cronometro.stop();
 
-    final List<double> probabilidades = salida.first;
+    return interpretarProbabilidades(
+      salida.first,
+      umbralConfianza: umbralConfianza,
+      tiempoProcesamientoMs: cronometro.elapsedMilliseconds,
+    );
+  }
 
-    if (probabilidades.length != _etiquetas.length) {
-      throw StateError(
-        'La cantidad de probabilidades no coincide con '
-        'las etiquetas configuradas.',
+  @visibleForTesting
+  Map<String, dynamic> interpretarProbabilidades(
+    List<double> probabilidades, {
+    double umbralConfianza = umbralConfianzaV3,
+    int? tiempoProcesamientoMs,
+  }) {
+    if (umbralConfianza <= 0 || umbralConfianza > 1) {
+      throw ArgumentError.value(
+        umbralConfianza,
+        'umbralConfianza',
+        'Debe ser mayor que cero y menor o igual que uno.',
       );
+    }
+
+    if (probabilidades.length != etiquetasEsperadas.length) {
+      throw StateError(
+        'La salida del modelo debe contener exactamente '
+        '${etiquetasEsperadas.length} probabilidades en el orden '
+        '$etiquetasEsperadas.',
+      );
+    }
+
+    for (final double probabilidad in probabilidades) {
+      if (probabilidad.isNaN || probabilidad.isInfinite) {
+        throw StateError('La salida del modelo contiene valores inválidos.');
+      }
     }
 
     int indiceMayor = 0;
@@ -152,16 +187,22 @@ class ClasificadorSaludService {
       }
     }
 
-    final String claseMasProbable = _etiquetas[indiceMayor];
+    final String claseMasProbable = etiquetasEsperadas[indiceMayor];
     final double confianza = probabilidades[indiceMayor];
-    final String estadoFinal = confianza < umbralConfianza
-        ? 'no_determinada'
+    final bool esNoPlatano = claseMasProbable == etiquetaNoPlatano;
+    final bool bajaConfianzaPlatano =
+        !esNoPlatano && confianza < umbralConfianza;
+    final String estadoFinal = esNoPlatano || bajaConfianzaPlatano
+        ? estadoNoReconocida
         : claseMasProbable;
 
     final Map<String, double> probabilidadesPorClase = <String, double>{};
 
-    for (int indice = 0; indice < _etiquetas.length; indice++) {
-      probabilidadesPorClase[_etiquetas[indice]] = probabilidades[indice];
+    for (int indice = 0; indice < etiquetasEsperadas.length; indice++) {
+      probabilidadesPorClase[etiquetasEsperadas[indice]] = math.max(
+        0.0,
+        math.min(1.0, probabilidades[indice]),
+      );
     }
 
     return <String, dynamic>{
@@ -176,8 +217,8 @@ class ClasificadorSaludService {
           'Resultado generado por el modelo entrenado de salud vegetal. '
           'No sustituye la evaluación de un profesional agrícola.',
       'modo_procesamiento': 'offline',
-      'version_modelo': 'v2-resnetvd34-dann',
-      'tiempo_procesamiento_ms': cronometro.elapsedMilliseconds,
+      'version_modelo': 'v3-resnetvd34-dann-float16-candidate',
+      'tiempo_procesamiento_ms': tiempoProcesamientoMs,
     };
   }
 
@@ -214,21 +255,19 @@ class ClasificadorSaludService {
     return <List<List<List<double>>>>[matriz];
   }
 
-  String _obtenerRecomendacion(String estado) {
-    if (estado == 'saludable') {
+  String? _obtenerRecomendacion(String estado) {
+    if (estado == etiquetaSaludable) {
       return 'La hoja presenta características visuales compatibles '
           'con un estado saludable. Mantenga el monitoreo periódico.';
     }
 
-    if (estado == 'salud_comprometida') {
+    if (estado == etiquetaSaludComprometida) {
       return 'La hoja presenta alteraciones visuales. Se recomienda '
           'realizar una revisión técnica de la planta y consultar '
           'los módulos especializados del sistema.';
     }
 
-    return 'La confianza del modelo es insuficiente. Tome nuevamente '
-        'la fotografía con buena iluminación, enfoque y una sola '
-        'hoja dentro del encuadre.';
+    return null;
   }
 
   /// Libera los recursos utilizados por el intérprete.

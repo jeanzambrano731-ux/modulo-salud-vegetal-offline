@@ -43,3 +43,55 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local build artifacts and packages
+.gradle/
+**/.gradle/
+*.apk
+*.aab
+*.apks
+*.ipa
+
+# Training/data artifacts that do not belong in the Flutter module
+dataset/
+datasets/
+**/dataset/
+**/datasets/
+.venv/
+.venv-*/
+**/.venv/
+**/.venv-*/
+*.keras
+*.ckpt
+*.h5
+checkpoints/
+results/
+resultados/
+logs/
+runs/
+wandb/
+
+# Local certificates, truststores, and machine-specific configuration
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.cer
+*.crt
+*.pem
+*cacerts*
+*truststore*
+gradle-local.properties
+local.env
+.env
+.env.*
+*.secret
+secrets.*
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.backup
+*.orig
+Thumbs.db

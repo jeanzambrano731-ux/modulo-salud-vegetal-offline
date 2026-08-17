@@ -29,3 +29,5 @@ flutter:
   assets:
     - assets/models/modelo_salud_vegetal.tflite
     - assets/models/labels.txt
+    - assets/models/modelo_salud_vegetal_v3_candidate.tflite
+    - assets/models/labels_v3_candidate.txt
