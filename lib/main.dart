@@ -85,9 +85,7 @@ class RegistroDiagnostico {
       estado: json['estado']?.toString() ?? 'no_determinada',
       confianza: (json['confianza'] as num? ?? 0).toDouble(),
       probabilidades: probabilidades,
-      recomendacion:
-          json['recomendacion']?.toString() ??
-          'No existe una recomendación disponible.',
+      recomendacion: json['recomendacion']?.toString() ?? '',
       advertencia: json['advertencia']?.toString() ?? '',
     );
   }
@@ -99,8 +97,10 @@ String formatearEstado(String estado) {
       return 'Saludable';
     case 'salud_comprometida':
       return 'Salud comprometida';
+    case 'no_platano':
+      return 'No plátano';
     case 'no_determinada':
-      return 'No determinada';
+      return ClasificadorSaludService.textoNoReconocida;
     default:
       return estado.replaceAll('_', ' ');
   }
@@ -258,9 +258,7 @@ class _PantallaDiagnosticoState extends State<PantallaDiagnostico> {
       estado: resultado['estado_salud_vegetal']?.toString() ?? 'no_determinada',
       confianza: (resultado['confianza'] as num? ?? 0).toDouble(),
       probabilidades: _extraerProbabilidades(resultado),
-      recomendacion:
-          resultado['recomendacion']?.toString() ??
-          'No existe una recomendación disponible.',
+      recomendacion: resultado['recomendacion']?.toString() ?? '',
       advertencia: resultado['advertencia']?.toString() ?? '',
     );
 
@@ -300,7 +298,7 @@ class _PantallaDiagnosticoState extends State<PantallaDiagnostico> {
     try {
       final Map<String, dynamic> datos = await _clasificador.analizar(
         _bytesImagen!,
-        umbralConfianza: 0.65,
+        umbralConfianza: ClasificadorSaludService.umbralConfianzaV3,
       );
 
       try {
@@ -367,6 +365,9 @@ class _PantallaDiagnosticoState extends State<PantallaDiagnostico> {
     );
 
     final Color color = colorEstado(estado);
+    final String? recomendacion = resultado['recomendacion']?.toString();
+    final bool mostrarRecomendacion =
+        recomendacion != null && recomendacion.isNotEmpty;
 
     return Card(
       margin: const EdgeInsets.only(top: 20),
@@ -437,18 +438,17 @@ class _PantallaDiagnosticoState extends State<PantallaDiagnostico> {
                 ),
               );
             }),
-            const SizedBox(height: 8),
-            const Text(
-              'Recomendación',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              resultado['recomendacion']?.toString() ??
-                  'No existe una recomendación disponible.',
-              style: const TextStyle(height: 1.4),
-            ),
-            const SizedBox(height: 15),
+            if (mostrarRecomendacion) ...<Widget>[
+              const SizedBox(height: 8),
+              const Text(
+                'Recomendación',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Text(recomendacion, style: const TextStyle(height: 1.4)),
+              const SizedBox(height: 15),
+            ] else
+              const SizedBox(height: 15),
             Text(
               resultado['advertencia']?.toString() ?? '',
               style: const TextStyle(
@@ -775,13 +775,15 @@ class _PantallaHistorialState extends State<PantallaHistorial> {
               ),
             );
           }),
-          const SizedBox(height: 10),
-          const Text(
-            'Recomendación',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 6),
-          Text(registro.recomendacion, style: const TextStyle(height: 1.4)),
+          if (registro.recomendacion.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 10),
+            const Text(
+              'Recomendación',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            Text(registro.recomendacion, style: const TextStyle(height: 1.4)),
+          ],
           if (registro.advertencia.isNotEmpty) ...<Widget>[
             const SizedBox(height: 12),
             Text(

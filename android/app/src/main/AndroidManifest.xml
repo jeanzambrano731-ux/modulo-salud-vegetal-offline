@@ -3,9 +3,6 @@
     <!-- Permite utilizar la cámara del teléfono. -->
     <uses-permission android:name="android.permission.CAMERA" />
 
-    <!-- Permite conectarse con la API desarrollada en FastAPI. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-
     <!-- La cámara no es obligatoria porque también puede usarse la galería. -->
     <uses-feature
         android:name="android.hardware.camera"
@@ -14,8 +11,7 @@
     <application
         android:label="Salud Vegetal"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:icon="@mipmap/ic_launcher">
 
         <activity
             android:name=".MainActivity"
